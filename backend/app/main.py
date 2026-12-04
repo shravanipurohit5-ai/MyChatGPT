@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from backend.app.api.chat import router as chat_router
+from backend.app.api.auth import router as auth_router
 
 
 app = FastAPI(
@@ -26,6 +27,7 @@ app.add_middleware(
 
 # API Routes
 app.include_router(chat_router)
+app.include_router(auth_router)
 
 
 @app.get("/health")
@@ -51,5 +53,4 @@ app.mount(
     StaticFiles(directory=str(FRONTEND_DIST), html=True),
     name="frontend"
 )
-
 
