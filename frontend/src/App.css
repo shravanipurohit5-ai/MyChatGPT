@@ -1,20 +1,146 @@
 
-#root {
-  width: 100%;
-  min-height: 100vh;
-  margin: 0;
-  padding: 0;
-  text-align: left;
+@import "tailwindcss";
+
+* {
+  box-sizing: border-box;
 }
 
 html,
-body {
+body,
+#root {
   width: 100%;
-  min-width: 320px;
-  min-height: 100%;
+  height: 100%;
   margin: 0;
 }
 
 body {
-  overflow: hidden;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+textarea {
+  font-family: inherit;
+}
+
+/* S ChatGPT Logo */
+
+.logo-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 20px auto;
+}
+
+.logo-container img {
+  width: 100px;
+  height: 100px;
+  object-fit: contain;
+}
+
+.sidebar-logo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  color: white;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.sidebar-logo img {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.assistant-logo img {
+  width: 38px;
+  height: 38px;
+  object-fit: contain;
+  border-radius: 50%;
+}
+
+/* Markdown */
+
+.markdown-content {
+  overflow-wrap: anywhere;
+}
+
+.markdown-content pre {
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 12px;
+  background: #111 !important;
+  padding: 18px;
+  margin: 16px 0;
+}
+
+.markdown-content code {
+  font-family: Consolas, Monaco, monospace;
+}
+
+.markdown-content p {
+  margin-bottom: 12px;
+}
+
+.markdown-content a {
+  color: #60a5fa;
+  text-decoration: underline;
+}
+
+.markdown-content img {
+  max-width: 100%;
+  border-radius: 12px;
+}
+
+.markdown-content table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.markdown-content th,
+.markdown-content td {
+  padding: 10px;
+  border: 1px solid #555;
+}
+
+.markdown-content blockquote {
+  border-left: 4px solid #8b5cf6;
+  padding-left: 14px;
+  margin: 14px 0;
+}
+
+.markdown-content ul,
+.markdown-content ol {
+  padding-left: 24px;
+  margin-bottom: 12px;
+}
+
+.markdown-content li {
+  margin-bottom: 5px;
+}
+
+/* Mobile Responsive */
+
+@media (max-width: 640px) {
+  textarea {
+    font-size: 16px;
+  }
+
+  .logo-container img {
+    width: 80px;
+    height: 80px;
+  }
+
+  .sidebar-logo {
+    font-size: 16px;
+  }
 }

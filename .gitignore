@@ -4,6 +4,20 @@ __pycache__/
 *.pyc
 chroma_db/
 uploads/
+# Local database dump (contains account data) - never commit
+backup.sql
+# Locally installed Google Cloud SDK - never commit
+google-cloud-sdk/
 # Frontend dependencies and build
 node_modules/
 frontend/dist/
+
+# IDE and local backup files
+.idea/
+App_backup.jsx
+App_before_auth.jsx
+*.exe
+install_mode
+
+# Separate Shravix AI project
+shravix_ai/
