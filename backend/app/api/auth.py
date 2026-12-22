@@ -1,6 +1,8 @@
 
 
-from fastapi import APIRouter, Depends, HTTPException, status
+import os
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
@@ -24,7 +26,12 @@ from backend.app.core.security import (
 
 router = APIRouter(prefix="/api", tags=["Authentication"])
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/login")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/login", auto_error=False)
+
+
+def _cookie_secure() -> bool:
+    return os.getenv("COOKIE_SECURE", "").strip().lower() in ("1", "true", "yes") or \
+        os.getenv("APP_ENV", "").strip().lower() == "production"
 
 
 # REGISTER API
@@ -70,6 +77,7 @@ def register_user(
 @router.post("/login", response_model=TokenResponse)
 def login_user(
     user_data: UserLogin,
+    response: Response,
     db: Session = Depends(get_db)
 ):
     email = str(user_data.email).strip().lower()
@@ -99,6 +107,20 @@ def login_user(
         data={"sub": str(user.id)}
     )
 
+    # Also set an HttpOnly cookie so page scripts never need to read the
+    # token (Bearer header is still accepted for API clients and tests).
+    from backend.app.core.config import ACCESS_TOKEN_EXPIRE_MINUTES
+
+    response.set_cookie(
+        key="access_token",
+        value=access_token,
+        httponly=True,
+        samesite="lax",
+        secure=_cookie_secure(),
+        max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        path="/",
+    )
+
     return TokenResponse(
         access_token=access_token,
         token_type="bearer",
@@ -106,12 +128,25 @@ def login_user(
     )
 
 
+
 # GET CURRENT AUTHENTICATED USER
 def get_current_user(
-    token: str = Depends(oauth2_scheme),
+    request: Request,
+    response: Response,
+    token: str | None = Depends(oauth2_scheme),
     db: Session = Depends(get_db)
 ):
-    payload = verify_access_token(token)
+    # Accept the Bearer header, falling back to the HttpOnly cookie set
+    # at login (so browsers need not store tokens readable by scripts).
+    effective_token = token or request.cookies.get("access_token")
+    if not effective_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"}
+        )
+
+    payload = verify_access_token(effective_token)
 
     if not payload:
         raise HTTPException(
@@ -146,6 +181,21 @@ def get_current_user(
             detail="User not found"
         )
 
+    # Upgrade Bearer-only sessions: (re)set the HttpOnly cookie so the
+    # browser can also load authenticated resources (e.g. /api/files).
+    if request.cookies.get("access_token") != effective_token:
+        from backend.app.core.config import ACCESS_TOKEN_EXPIRE_MINUTES
+
+        response.set_cookie(
+            key="access_token",
+            value=effective_token,
+            httponly=True,
+            samesite="lax",
+            secure=_cookie_secure(),
+            max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+            path="/",
+        )
+
     return current_user
 
 
@@ -155,3 +205,16 @@ def get_my_profile(
     current_user: User = Depends(get_current_user)
 ):
     return current_user
+
+
+# LOGOUT API
+@router.post("/logout")
+def logout_user(
+    response: Response,
+    current_user: User = Depends(get_current_user),
+):
+    # Stateless JWTs cannot be revoked server-side without a denylist;
+    # the client discards its copy and we clear the cookie here. Requests
+    # without a valid token/cookie are rejected by get_current_user.
+    response.delete_cookie(key="access_token", path="/")
+    return {"message": "Logged out successfully"}

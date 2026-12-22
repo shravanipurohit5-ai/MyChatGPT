@@ -9,6 +9,17 @@ import "highlight.js/styles/github-dark.css";
 
 const API = "";
 
+// FastAPI validation errors return detail as an array of objects;
+// other errors return a string. Render either readably.
+const formatApiError = (data, fallback) => {
+  const detail = data?.detail;
+  if (typeof detail === "string" && detail) return detail;
+  if (Array.isArray(detail) && detail.length) {
+    return detail.map((item) => item?.msg || "Invalid input").join("; ");
+  }
+  return fallback;
+};
+
 function App() {
   // Authentication
   const [accounts, setAccounts] = useState(() => {
@@ -37,8 +48,18 @@ function App() {
   const [loading, setLoading] = useState(false);
 
   // UI
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [darkMode, setDarkMode] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(
+    () => typeof window === "undefined" || window.innerWidth >= 768
+  );
+  const [darkMode, setDarkMode] = useState(() => {
+    try {
+      return localStorage.getItem("mychat_theme") !== "light";
+    } catch {
+      return true;
+    }
+  });
+  const [modelsData, setModelsData] = useState(null);
+  const [selectedModelKey, setSelectedModelKey] = useState("");
   const [activeView, setActiveView] = useState("home");
   const [search, setSearch] = useState("");
   const [menuId, setMenuId] = useState(null);
@@ -86,6 +107,52 @@ function App() {
     Authorization: `Bearer ${token}`,
   });
 
+  // Persist theme choice across refreshes
+  useEffect(() => {
+    try {
+      localStorage.setItem("mychat_theme", darkMode ? "dark" : "light");
+    } catch {
+      /* storage unavailable */
+    }
+  }, [darkMode]);
+
+  // Load configured AI providers/models and MCP status for this user
+  useEffect(() => {
+    if (!token || !currentUser) return;
+
+    let cancelled = false;
+
+    const loadModels = async () => {
+      try {
+        const response = await fetch(`${API}/api/models`, {
+          headers: authHeaders(),
+        });
+
+        if (!response.ok) return;
+
+        const data = await response.json();
+
+        if (cancelled) return;
+
+        setModelsData(data);
+
+        const saved = localStorage.getItem(
+          `mychat_model_${currentUser.id}`
+        );
+        if (saved) setSelectedModelKey(saved);
+      } catch {
+        /* selector simply stays on server default */
+      }
+    };
+
+    loadModels();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, currentUser?.id]);
+
   // Save account list
   const saveAccounts = (list) => {
     setAccounts(list);
@@ -112,7 +179,7 @@ function App() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.detail || "Login failed");
+        throw new Error(formatApiError(data, "Login failed"));
       }
 
       const account = {
@@ -166,7 +233,7 @@ function App() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.detail || "Registration failed");
+        throw new Error(formatApiError(data, "Registration failed"));
       }
 
       await login(authEmail.trim(), authPassword);
@@ -193,6 +260,14 @@ function App() {
   const logout = () => {
     if (!currentUser) return;
 
+    // Best effort: tell the server to clear the HttpOnly login cookie.
+    if (token) {
+      fetch(`${API}/api/logout`, {
+        method: "POST",
+        headers: authHeaders(),
+      }).catch(() => {});
+    }
+
     const updated = accounts.filter(
       (item) => item.user.id !== currentUser.id
     );
@@ -210,6 +285,13 @@ function App() {
 
   // Logout all accounts
   const logoutAll = () => {
+    if (token) {
+      fetch(`${API}/api/logout`, {
+        method: "POST",
+        headers: authHeaders(),
+      }).catch(() => {});
+    }
+
     saveAccounts([]);
     setToken("");
     setCurrentUser(null);
@@ -330,6 +412,8 @@ function App() {
       setImagePreview(null);
       setActiveView("home");
       setMenuId(null);
+
+      if (window.innerWidth < 768) setSidebarOpen(false);
     } catch (error) {
       alert(error.message);
     }
@@ -422,6 +506,40 @@ function App() {
     event.target.value = "";
   };
 
+  // Flatten configured providers/models for the selector. Selected key
+  // format is "<provider>:<model>" (model ids may themselves contain ":").
+  const availableModels = (modelsData?.providers || [])
+    .filter((p) => p.available)
+    .flatMap((p) =>
+      (p.models || []).map((m) => ({
+        provider: p.id,
+        providerLabel: p.label,
+        id: m.id,
+        supports_tools: m.supports_tools,
+        supports_vision: m.supports_vision,
+      }))
+    );
+
+  const selectedModelEntry = availableModels.find(
+    (m) => `${m.provider}:${m.id}` === selectedModelKey
+  );
+  const selectedProvider = selectedModelEntry?.provider || null;
+  const selectedModel = selectedModelEntry?.id || null;
+
+  const handleModelChange = (key) => {
+    setSelectedModelKey(key);
+    if (!currentUser) return;
+    try {
+      if (key) {
+        localStorage.setItem(`mychat_model_${currentUser.id}`, key);
+      } else {
+        localStorage.removeItem(`mychat_model_${currentUser.id}`);
+      }
+    } catch {
+      /* storage unavailable */
+    }
+  };
+
   // Send chat message
   const sendMessage = async (text = message) => {
     const userText = text.trim();
@@ -460,6 +578,9 @@ function App() {
           formData.append("conversation_id", conversationId);
         }
 
+        if (selectedProvider) formData.append("provider", selectedProvider);
+        if (selectedModel) formData.append("model", selectedModel);
+
         response = await fetch(`${API}/api/chat/image`, {
           method: "POST",
           headers: authHeaders(),
@@ -475,13 +596,15 @@ function App() {
           body: JSON.stringify({
             message: userText,
             conversation_id: conversationId,
+            ...(selectedProvider ? { provider: selectedProvider } : {}),
+            ...(selectedModel ? { model: selectedModel } : {}),
           }),
         });
       }
 
       if (!response.ok) {
         const error = await response.json().catch(() => null);
-        throw new Error(error?.detail || "AI request failed");
+        throw new Error(formatApiError(error, "AI request failed"));
       }
 
       const data = await response.json();
@@ -493,6 +616,11 @@ function App() {
         {
           role: "assistant",
           content: data.ai_response,
+          provider: data.provider,
+          model: data.model,
+          sources: data.sources || [],
+          tool_activity: data.tool_activity || [],
+          file_id: data.file_id || null,
         },
       ]);
 
@@ -679,7 +807,15 @@ function App() {
       />
 
       {sidebarOpen && (
-        <aside className={`flex w-[270px] shrink-0 flex-col border-r p-3 ${theme.sidebar}`}>
+        <button
+          aria-label="Close sidebar"
+          onClick={() => setSidebarOpen(false)}
+          className="fixed inset-0 z-30 bg-black/50 md:hidden"
+        />
+      )}
+
+      {sidebarOpen && (
+        <aside className={`fixed inset-y-0 left-0 z-40 flex w-[270px] shrink-0 flex-col border-r p-3 md:relative md:z-auto ${theme.sidebar}`}>
           <div className="flex items-center justify-between px-2 py-3">
             <MyChatGPTLogo size={45} />
             <button
@@ -883,12 +1019,36 @@ function App() {
             </span>
           </div>
 
-          <button
-            onClick={() => setDarkMode(!darkMode)}
-            className={`rounded-full border px-3 py-2 text-xs ${theme.header} ${theme.hover}`}
-          >
-            {darkMode ? "☀️ Light Mode" : "🌙 Dark Mode"}
-          </button>
+          <div className="flex items-center gap-2">
+            <select
+              value={selectedModelKey}
+              onChange={(e) => handleModelChange(e.target.value)}
+              disabled={loading || availableModels.length === 0}
+              title="AI model (only configured providers are listed)"
+              className={`max-w-[170px] rounded-full border px-3 py-2 text-xs outline-none sm:max-w-[240px] ${theme.input}`}
+            >
+              <option value="">
+                {availableModels.length === 0
+                  ? "No AI configured"
+                  : "Auto (server default)"}
+              </option>
+              {availableModels.map((m) => (
+                <option
+                  key={`${m.provider}:${m.id}`}
+                  value={`${m.provider}:${m.id}`}
+                >
+                  {m.providerLabel} — {m.id}
+                </option>
+              ))}
+            </select>
+
+            <button
+              onClick={() => setDarkMode(!darkMode)}
+              className={`rounded-full border px-3 py-2 text-xs ${theme.header} ${theme.hover}`}
+            >
+              {darkMode ? "☀️ Light Mode" : "🌙 Dark Mode"}
+            </button>
+          </div>
         </header>
 
         {activeView === "home" && (
@@ -945,12 +1105,35 @@ function App() {
                           />
                         )}
 
+                        {msg.file_id && !msg.image && (
+                          <img
+                            src={`${API}/api/files/${msg.file_id}`}
+                            alt="Uploaded"
+                            className="mb-3 max-h-72 rounded-xl object-contain"
+                          />
+                        )}
+
                         {msg.role === "assistant" ? (
                           <>
                             <div className={`markdown-content break-words text-sm leading-7 ${theme.secondary}`}>
                               <ReactMarkdown
                                 remarkPlugins={[remarkGfm]}
                                 rehypePlugins={[rehypeHighlight]}
+                                components={{
+                                  a: ({ href, children }) =>
+                                    href && /^https?:\/\//i.test(href) ? (
+                                      <a
+                                        href={href}
+                                        target="_blank"
+                                        rel="noreferrer noopener"
+                                        className="text-violet-400 underline"
+                                      >
+                                        {children}
+                                      </a>
+                                    ) : (
+                                      <span>{children}</span>
+                                    ),
+                                }}
                               >
                                 {msg.content || ""}
                               </ReactMarkdown>
@@ -962,6 +1145,61 @@ function App() {
                             >
                               ▢ Copy
                             </button>
+
+                            {(msg.provider || msg.model) && (
+                              <span className={`ml-2 text-[11px] ${theme.muted}`}>
+                                {msg.provider}
+                                {msg.model ? ` · ${msg.model}` : ""}
+                              </span>
+                            )}
+
+                            {msg.tool_activity?.length > 0 && (
+                              <div className="mt-3 flex flex-wrap gap-2">
+                                {msg.tool_activity.map((tool, i) => (
+                                  <span
+                                    key={i}
+                                    className={`rounded-full border px-2 py-1 text-[11px] ${theme.header} ${theme.muted}`}
+                                    title={
+                                      tool.error ||
+                                      tool.result_preview ||
+                                      ""
+                                    }
+                                  >
+                                    🔧 {tool.name} · {tool.status}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+
+                            {msg.sources?.length > 0 && (
+                              <div className="mt-4">
+                                <p className={`mb-2 text-xs font-semibold ${theme.muted}`}>
+                                  Sources
+                                </p>
+                                <ul className="space-y-1">
+                                  {msg.sources
+                                    .filter((s) =>
+                                      /^https?:\/\//i.test(s.url || "")
+                                    )
+                                    .map((source, i) => (
+                                      <li key={i} className="truncate text-xs">
+                                        <a
+                                          href={source.url}
+                                          target="_blank"
+                                          rel="noreferrer noopener"
+                                          className="text-violet-400 underline"
+                                        >
+                                          {source.title || source.url}
+                                        </a>
+                                        <span className={theme.muted}>
+                                          {" "}
+                                          — {source.url}
+                                        </span>
+                                      </li>
+                                    ))}
+                                </ul>
+                              </div>
+                            )}
                           </>
                         ) : (
                           <div className={`whitespace-pre-wrap break-words text-sm leading-7 ${theme.secondary}`}>
@@ -1130,7 +1368,30 @@ function App() {
               <div className={`mb-4 rounded-2xl border p-5 ${theme.card}`}>
                 <h3 className="font-semibold">AI Model</h3>
                 <p className={`mt-2 text-sm ${theme.muted}`}>
-                  Ollama · Llama 3.2 · FastAPI
+                  Selected:{" "}
+                  {selectedModelEntry
+                    ? `${selectedModelEntry.providerLabel} — ${selectedModelEntry.id}`
+                    : "Server default"}
+                </p>
+                <div className="mt-3 space-y-1 text-sm">
+                  {(modelsData?.providers || []).map((p) => (
+                    <p key={p.id} className={theme.muted}>
+                      {p.label}:{" "}
+                      {p.available
+                        ? (p.models || []).map((m) => m.id).join(", ") ||
+                          "configured"
+                        : "not configured"}
+                    </p>
+                  ))}
+                  {modelsData === null && (
+                    <p className={theme.muted}>Loading providers…</p>
+                  )}
+                </div>
+                <p className={`mt-3 text-sm ${theme.muted}`}>
+                  MCP tools:{" "}
+                  {modelsData?.mcp?.available
+                    ? (modelsData.mcp.tools || []).join(", ") || "none"
+                    : "unavailable"}
                 </p>
               </div>
 

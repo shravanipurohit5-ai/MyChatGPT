@@ -1,0 +1,22 @@
+# Slim production dependencies for the deployed MyChatGPT server.
+# These are only the packages actually imported by the running app
+# (FastAPI API + auth + chat + Cloudflare Workers AI service).
+# The full local requirements.txt (LangChain, ChromaDB, Ollama, etc.)
+# is kept unchanged for local development experiments.
+fastapi==0.165.0
+uvicorn==0.54.0
+SQLAlchemy==2.1.9
+PyMySQL==1.2.4
+pydantic==2.14.4
+email-validator==2.4.0
+python-jose[cryptography]==3.5.0
+passlib==1.9.5
+bcrypt==5.0.0
+python-multipart==0.0.34
+python-dotenv==1.2.4
+requests==2.34.2
+langdetect==1.0.9
+# MCP client/server (chat tool-calling + DuckDuckGo search_web tool).
+# Version pinned to the SDK the existing mcp_server.py was written against.
+mcp==1.30.0
+httpx==0.28.1

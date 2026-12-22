@@ -1,11 +1,13 @@
-@'
-.venv
 .git
+.venv
 __pycache__
 *.pyc
-frontend/node_modules
-frontend/dist
 .env
+backup.sql
+google-cloud-sdk
 chroma_db
 uploads
-'@ | Set-Content -Encoding UTF8 .dockerignore
+backend/uploads
+node_modules
+frontend/node_modules
+frontend/dist

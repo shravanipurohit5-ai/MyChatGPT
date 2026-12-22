@@ -1,9 +1,8 @@
-﻿
-function MyChatGPTLogo({ size = 45, className = "" }) {
+﻿function MyChatGPTLogo({ size = 45, className = "" }) {
   return (
     <img
       src="/logo.png"
-      alt="S ChatGPT Logo"
+      alt="MyChatGPT Logo"
       width={size}
       height={size}
       className={className}
@@ -12,11 +11,9 @@ function MyChatGPTLogo({ size = 45, className = "" }) {
         height: size,
         objectFit: "contain",
         display: "block",
-        flexShrink: 0
       }}
     />
   );
 }
 
 export default MyChatGPTLogo;
-
